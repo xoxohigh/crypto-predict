@@ -1,0 +1,263 @@
+const epochs = 50;
+
+async function loadTopCoins() {
+  const coinSelect = document.getElementById("coin");
+  const loadingText = document.getElementById("loading-coins");
+  try {
+    const response = await fetch(
+      "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=volume_desc&per_page=100"
+    );
+    const coins = await response.json();
+    coinSelect.innerHTML = "";
+    coins.forEach((coin) => {
+      const option = document.createElement("option");
+      option.value = coin.id;
+      option.textContent = `${coin.name} (${coin.symbol.toUpperCase()})`;
+      coinSelect.appendChild(option);
+    });
+    loadingText.style.display = "none";
+    coinSelect.disabled = false;
+  } catch (err) {
+    loadingText.innerText = "❌ Gagal memuat daftar koin.";
+    console.error(err);
+  }
+}
+
+async function fetchCurrencyData(coinId, currency, days) {
+  const url = `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=${currency}&days=${days}`;
+  const response = await fetch(url);
+  return await response.json();
+}
+
+function normalize(arr) {
+  const min = Math.min(...arr);
+  const max = Math.max(...arr);
+  return {
+    norm: arr.map((v) => (v - min) / (max - min)),
+    min,
+    max,
+  };
+}
+
+function denormalize(val, min, max) {
+  return val * (max - min) + min;
+}
+
+function prepareData(prices, volumes) {
+  const normPrice = normalize(prices);
+  const normVolume = normalize(volumes);
+  const sequences = [],
+    labels = [];
+  for (let i = 30; i < normPrice.norm.length; i++) {
+    const seq = [];
+    for (let j = i - 30; j < i; j++) {
+      seq.push([normPrice.norm[j], normVolume.norm[j]]);
+    }
+    sequences.push(seq);
+    labels.push(normPrice.norm[i]);
+  }
+
+  if (sequences.length < 1)
+    throw new Error(
+      `Data historis (${prices.length} hari) tidak cukup untuk melatih model. Minimal 31 hari data dibutuhkan.`
+    );
+
+  return {
+    xs: tf.tensor3d(sequences),
+    ys: tf.tensor2d(labels, [labels.length, 1]),
+    normPrice,
+    lastSequence: sequences[sequences.length - 1],
+  };
+}
+
+let historyChart = null;
+
+function renderSummary(data) {
+  const tbody = document.getElementById("summary-body");
+
+  // Hitung statistik sederhana
+  const minPrice = Math.min(...data.prices.map((p) => p[1]));
+  const maxPrice = Math.max(...data.prices.map((p) => p[1]));
+  const startDate = new Date(data.prices[0][0]).toLocaleDateString();
+  const endDate = new Date(
+    data.prices[data.prices.length - 1][0]
+  ).toLocaleDateString();
+
+  tbody.innerHTML = `
+            <tr>
+                <td><strong>Periode</strong></td>
+                <td>${startDate} - ${endDate}</td>
+            </tr>
+            <tr>
+                <td><strong>Harga Minimum</strong></td>
+                <td>${minPrice.toLocaleString("id-ID", {
+                  maximumFractionDigits: 6,
+                })}</td>
+            </tr>
+            <tr>
+                <td><strong>Harga Maksimum</strong></td>
+                <td>${maxPrice.toLocaleString("id-ID", {
+                  maximumFractionDigits: 6,
+                })}</td>
+            </tr>
+            <tr>
+                <td><strong>Total Hari Data</strong></td>
+                <td>${Math.round(data.prices.length / 24)} hari</td>
+            </tr>
+                `;
+
+  // Siapkan data chart: tanggal dan harga
+  const labels = data.prices.map((p) => new Date(p[0]).toLocaleDateString());
+  const prices = data.prices.map((p) => p[1]);
+
+  // Reset chart jika sudah ada sebelumnya
+  if (historyChart) {
+    historyChart.destroy();
+  }
+
+  const ctx = document.getElementById("historyChart").getContext("2d");
+  historyChart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "Harga Historis",
+          data: prices,
+          borderColor: "#1976d2",
+          backgroundColor: "rgba(25, 118, 210, 0.2)",
+          fill: true,
+          tension: 0.3,
+          pointRadius: 0,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      scales: {
+        x: {
+          display: true,
+          title: {
+            display: true,
+            text: "Tanggal",
+          },
+        },
+        y: {
+          display: true,
+          title: {
+            display: true,
+            text: "Harga",
+          },
+        },
+      },
+    },
+  });
+
+  // Tampilkan div summary (kalau belum)
+  document.getElementById("summary").style.display = "block";
+}
+
+async function trainAndPredict(coinId, currency, predictDays, historyDays) {
+  const data = await fetchCurrencyData(coinId, currency, historyDays);
+  const prices = data.prices.map((p) => p[1]);
+  const volumes = data.total_volumes.map((v) => v[1]);
+
+  const { xs, ys, normPrice, lastSequence } = prepareData(prices, volumes);
+
+  const model = tf.sequential();
+  model.add(
+    tf.layers.lstm({
+      units: 50,
+      inputShape: [30, 2],
+    })
+  );
+  model.add(
+    tf.layers.dense({
+      units: 1,
+    })
+  );
+  model.compile({
+    optimizer: "adam",
+    loss: "meanSquaredError",
+  });
+
+  const progressBar = document.getElementById("progress-bar");
+  const progressContainer = document.getElementById("progress-container");
+  progressContainer.style.display = "block";
+
+  await model.fit(xs, ys, {
+    epochs,
+    callbacks: {
+      onEpochEnd: (epoch) => {
+        const percent = Math.round(((epoch + 1) / epochs) * 100);
+        progressBar.style.width = `${percent}%`;
+        progressBar.innerText = `Latih: ${percent}%`;
+      },
+    },
+  });
+
+  let input = tf.tensor3d([lastSequence]);
+  const predictions = [];
+
+  for (let i = 0; i < predictDays; i++) {
+    const pred = model.predict(input);
+    const value = pred.dataSync()[0];
+    predictions.push(denormalize(value, normPrice.min, normPrice.max));
+    lastSequence.push([value, lastSequence.at(-1)[1]]);
+    lastSequence.shift();
+    input = tf.tensor3d([lastSequence]);
+  }
+
+  renderSummary(data);
+  document.getElementById("summary").style.display = "block";
+
+  return predictions;
+}
+
+async function runPrediction() {
+  const coinId = document.getElementById("coin").value;
+  const currency = document.getElementById("currency").value;
+  const predictDays = parseInt(document.getElementById("days").value);
+  const historyDays = parseInt(document.getElementById("history").value);
+  const predictionDiv = document.getElementById("prediction");
+  const loadingText = document.getElementById("loading-text");
+
+  if (!coinId) return alert("Pilih koin terlebih dahulu.");
+
+  loadingText.innerText = `🔄 Melatih model dan memprediksi harga untuk ${coinId.toUpperCase()} (${currency.toUpperCase()})...`;
+  document.getElementById("progress-bar").style.width = "0%";
+  document.getElementById("progress-container").style.display = "block";
+  predictionDiv.innerHTML = "";
+
+  try {
+    const predicted = await trainAndPredict(
+      coinId,
+      currency,
+      predictDays,
+      historyDays
+    );
+    loadingText.style.display = "none";
+    document.getElementById("progress-container").style.display = "none";
+
+    let resultHTML = `📈 Prediksi harga selama ${predictDays} hari ke depan:<br><br>`;
+    predicted.forEach((p, i) => {
+      const formatted =
+        currency === "idr"
+          ? `Rp${p.toLocaleString("id-ID", {
+              minimumFractionDigits: p < 1000 ? 4 : 2,
+              maximumFractionDigits: p < 1 ? 8 : p < 1000 ? 6 : 2,
+            })}`
+          : currency === "usd"
+          ? `$${p.toFixed(6)}`
+          : `${p.toFixed(6)} ${currency.toUpperCase()}`;
+      resultHTML += `Hari ke-${i + 1}: <strong>${formatted}</strong><br>`;
+    });
+
+    predictionDiv.innerHTML = resultHTML;
+  } catch (err) {
+    loadingText.innerText = `❌ Gagal prediksi: ${err.message}`;
+    console.error(err);
+  }
+}
+
+window.addEventListener("DOMContentLoaded", loadTopCoins);
