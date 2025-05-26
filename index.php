@@ -77,6 +77,12 @@
 
         <div id="prediction"></div>
     </div>
+    <footer class="footer">
+        Dibangun dan dirakit dengan ❤️ oleh
+        <a href="https://instagram.com/fatwakb" target="_blank" rel="noopener noreferrer">@fatwakb</a>.
+        Cek portofolio saya di <a href="https://github.com/fatwakb" target="_blank" rel="noopener noreferrer">GitHub</a> dan profil pribadi di
+        <a href="https://fatwakb.github.io" target="_blank" rel="noopener noreferrer">fatwakb.github.io</a>.
+    </footer>
 </body>
 
 </html>
