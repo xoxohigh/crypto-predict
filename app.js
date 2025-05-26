@@ -164,37 +164,32 @@ async function trainAndPredict(coinId, currency, predictDays, historyDays) {
 
   const { xs, ys, normPrice, lastSequence } = prepareData(prices, volumes);
 
-  const model = tf.sequential();
-  model.add(
-    tf.layers.lstm({
-      units: 50,
-      inputShape: [30, 2],
-    })
-  );
-  model.add(
-    tf.layers.dense({
-      units: 1,
-    })
-  );
-  model.compile({
-    optimizer: "adam",
-    loss: "meanSquaredError",
+  let model = await loadModelFromServer(coinId);
+  if (!model) {
+    model = tf.sequential();
+    model.add(tf.layers.lstm({ units: 50, inputShape: [30, 2] }));
+    model.add(tf.layers.dense({ units: 1 }));
+  }
+  model.compile({ optimizer: "adam", loss: "meanSquaredError" });
+
+  await model.fit(xs, ys, {
+    epochs: 50,
+    callbacks: {
+      onEpochEnd: (epoch) => {
+        const percent = Math.round(((epoch + 1) / 50) * 100);
+        document.getElementById("progress-bar").style.width = `${percent}%`;
+        document.getElementById(
+          "progress-bar"
+        ).innerText = `Latih: ${percent}%`;
+      },
+    },
   });
+
+  await saveModelToServer(coinId, model);
 
   const progressBar = document.getElementById("progress-bar");
   const progressContainer = document.getElementById("progress-container");
   progressContainer.style.display = "block";
-
-  await model.fit(xs, ys, {
-    epochs,
-    callbacks: {
-      onEpochEnd: (epoch) => {
-        const percent = Math.round(((epoch + 1) / epochs) * 100);
-        progressBar.style.width = `${percent}%`;
-        progressBar.innerText = `Latih: ${percent}%`;
-      },
-    },
-  });
 
   let input = tf.tensor3d([lastSequence]);
   const predictions = [];
@@ -257,6 +252,61 @@ async function runPrediction() {
   } catch (err) {
     loadingText.innerText = `❌ Gagal prediksi: ${err.message}`;
     console.error(err);
+  }
+}
+
+async function saveModelToServer(coinId, model) {
+  await model.save(
+    tf.io.withSaveHandler(async (artifacts) => {
+      const modelJson = {
+        modelTopology: artifacts.modelTopology,
+        weightsManifest: [
+          {
+            paths: ["weights.bin"],
+            weights: artifacts.weightSpecs,
+          },
+        ],
+      };
+
+      const formData = new FormData();
+      formData.append(
+        "modelJson",
+        new Blob([JSON.stringify(modelJson)], {
+          type: "application/json",
+        }),
+        "model.json"
+      );
+
+      formData.append(
+        "weightsBin",
+        new Blob([artifacts.weightData], {
+          type: "application/octet-stream",
+        }),
+        "weights.bin"
+      );
+
+      const res = await fetch(`api/save-model.php?coin=${coinId}`, {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = await res.json();
+      console.log("Model saved:", result);
+      return result;
+    })
+  );
+}
+
+async function loadModelFromServer(coinId) {
+  try {
+    const model = await tf.loadLayersModel(`models/${coinId}/model.json`);
+    console.log(`Model untuk ${coinId} berhasil dimuat dari server.`);
+    return model;
+  } catch (err) {
+    console.warn(
+      `Model tidak ditemukan untuk ${coinId}, akan dilatih dari awal.`
+    );
+    return null;
   }
 }
 
