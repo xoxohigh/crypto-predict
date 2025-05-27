@@ -158,6 +158,7 @@ function renderSummary(data) {
 }
 
 async function trainAndPredict(coinId, currency, predictDays, historyDays) {
+  startTrainingHints();
   const data = await fetchCurrencyData(coinId, currency, historyDays);
   const prices = data.prices.map((p) => p[1]);
   const volumes = data.total_volumes.map((v) => v[1]);
@@ -186,6 +187,8 @@ async function trainAndPredict(coinId, currency, predictDays, historyDays) {
   });
 
   await saveModelToServer(coinId, model);
+
+  stopTrainingHints();
 
   const progressBar = document.getElementById("progress-bar");
   const progressContainer = document.getElementById("progress-container");
@@ -222,6 +225,7 @@ async function runPrediction() {
   loadingText.innerText = `🔄 Melatih model dan memprediksi harga untuk ${coinId.toUpperCase()} (${currency.toUpperCase()})...`;
   document.getElementById("progress-bar").style.width = "0%";
   document.getElementById("progress-container").style.display = "block";
+  document.getElementById("summary").style.display = "none";
   predictionDiv.innerHTML = "";
 
   try {
@@ -292,6 +296,10 @@ async function saveModelToServer(coinId, model) {
 
       const result = await res.json();
       console.log("Model saved:", result);
+      showStatusMessage(
+        `✅ Model berhasil disimpan untuk ${coinId}.`,
+        "success"
+      );
       return result;
     })
   );
@@ -300,14 +308,104 @@ async function saveModelToServer(coinId, model) {
 async function loadModelFromServer(coinId) {
   try {
     const model = await tf.loadLayersModel(`models/${coinId}/model.json`);
-    console.log(`Model untuk ${coinId} berhasil dimuat dari server.`);
+    const msg = `✅ Model untuk ${coinId} berhasil dimuat dari server.`;
+    console.log(msg);
+    showStatusMessage(msg, "success");
     return model;
   } catch (err) {
-    console.warn(
-      `Model tidak ditemukan untuk ${coinId}, akan dilatih dari awal.`
-    );
+    const warnMsg = `⚠️ Model tidak ditemukan untuk ${coinId}, akan dilatih dari awal.`;
+    console.warn(warnMsg);
+    showStatusMessage(warnMsg, "warn");
     return null;
   }
+}
+
+let statusTimeout;
+function showStatusMessage(message, type = "info", duration = 10000) {
+  const el = document.getElementById("status-message");
+  el.innerText = message;
+  el.style.color =
+    type === "success"
+      ? "green"
+      : type === "error"
+      ? "red"
+      : type === "warn"
+      ? "orange"
+      : "#333";
+
+  el.style.opacity = 1;
+
+  // Bersihkan timeout sebelumnya jika ada
+  if (statusTimeout) clearTimeout(statusTimeout);
+
+  // Setelah `duration` ms, sembunyikan pesan
+  statusTimeout = setTimeout(() => {
+    el.style.opacity = 0;
+    el.innerText = "";
+  }, duration);
+}
+
+const hints = [
+  "Tahukah kamu? Bitcoin pernah mencapai $68.000 pada tahun 2021.",
+  "Model ini seperti murid, sedang belajar dari data.",
+  "Sabar ya… jaringan saraf ini bukan anak indigo.",
+  "Sambil nunggu, jangan lupa minum air putih!",
+  "Prediksi ini bukan ramalan dukun. Ini ilmu data.",
+  "Model ini bakal bikin kamu bilang: 'Wah, keren!'",
+  "Semakin banyak data, semakin pintar dia.",
+  "Mau tahu rahasia? Data adalah emas zaman digital.",
+  "Sabar, model ini lagi asah instingnya.",
+  "Sementara nunggu, coba pikirkan koin favoritmu.",
+  "Teknologi AI makin maju, kamu pun makin pintar!",
+  "Latihan keras, hasil manis. Sama seperti hidup.",
+  "Prediksi harga memang rumit, tapi kita coba yang terbaik.",
+  "Setiap epoch itu ibarat lompatan kecil model jadi lebih paham.",
+  "Ingat, tren bisa berubah cepat, jadi jangan lengah!",
+  "Belajar dari data itu seperti membaca cerita masa depan.",
+  "Kalau bosan, coba stretching sebentar ya!",
+  "Ini bukan sulap, ini TensorFlow.js di browsermu!",
+  "Kalau berhasil, kamu bakal jadi trader jenius nih.",
+  "Kalau gagal, kita belajar lagi dan lagi.",
+  "Tahap ini seperti memoles berlian mentah jadi berkilau.",
+  "Kamu tahu nggak? Volume perdagangan juga penting loh.",
+  "Model sedang fokus, jangan ganggu ya!",
+  "Sabar, ini bagian dari proses menuju akurasi terbaik.",
+  "Data adalah bahan bakar AI, makin bersih makin kencang.",
+  "Kalau sudah selesai, kita siap hadapi pasar!",
+  "Model lagi belajar mengenali pola-pola kompleks.",
+  "Prediksi ini pakai matematika dan statistik tingkat tinggi.",
+  "Kalau pengen, kamu bisa coba utak-atik kode ini.",
+  "Ngopi dulu, biar loadingnya makin santai.",
+  "Pernah dengar istilah 'overfitting'? Model belajar terlalu keras, jangan sampai ya!",
+  "Setiap epoch bikin model makin pintar seperti belajar di sekolah.",
+  "Model ini kayak atlet yang latihan tiap hari untuk juara.",
+  "Prediksi harga itu susah, makanya butuh banyak latihan.",
+  "Jika kamu merasa bosan, coba lihat langit atau dengar musik.",
+  "Ini proses optimasi, seperti nyari solusi terbaik di lab matematika.",
+  "Proses ini makan waktu, tapi hasilnya sepadan.",
+  "Kalau loadingnya lama, itu tandanya model makin serius belajar.",
+  "Pernah dengar neural network? Itu yang lagi kita pakai.",
+  "Jangan khawatir, proses ini otomatis dan aman.",
+  "Model ini juga butuh istirahat, makanya ada progress bar-nya.",
+];
+
+let hintInterval;
+
+function startTrainingHints() {
+  const hintEl = document.getElementById("training-hint");
+  hintEl.innerText = getRandomHint();
+  hintInterval = setInterval(() => {
+    hintEl.innerText = getRandomHint();
+  }, 4000);
+}
+
+function stopTrainingHints() {
+  clearInterval(hintInterval);
+  document.getElementById("training-hint").innerText = "";
+}
+
+function getRandomHint() {
+  return hints[Math.floor(Math.random() * hints.length)];
 }
 
 window.addEventListener("DOMContentLoaded", loadTopCoins);

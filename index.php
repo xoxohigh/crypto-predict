@@ -61,9 +61,13 @@
 
         <div id="loading-text">Silakan pilih koin dan pair lalu klik "Prediksi".</div>
 
+        <div id="status-message" style="margin-top: 1em; color: #555;"></div>
+
         <div id="progress-container" style="display: none;">
             <div id="progress-bar">0%</div>
         </div>
+
+        <p id="training-hint" style="text-align: center; color: gray; font-style: italic;"></p>
 
         <div id="summary" style="margin-top: 24px; display: none;">
             <h3 style="text-align:center; color:#1976d2; font-weight:500;">📋 Ringkasan Data Historis</h3>
